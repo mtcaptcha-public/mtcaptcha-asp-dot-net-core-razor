@@ -1,34 +1,33 @@
-using MTCDemo.Components;
+using MTCaptcha.NetCore.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Add MTCaptcha services
+builder.Services.AddMTCaptcha(builder.Configuration.GetSection("MTCaptcha"));
 
-// Add services to the container.
-builder.Services.AddRazorComponents()
-    .AddInteractiveServerComponents();
-builder.Services.AddSingleton<IConfiguration>(builder.Configuration);
-builder.Services.AddSingleton(new AppConfigService(builder.Configuration));
-builder.Services.AddScoped<MTCaptchaService>();
-builder.Services.AddHttpClient<MTCaptchaService>();
-builder.Services.AddScoped<FormSubmissionService>();
-
+// Add services for MVC/API
+builder.Services.AddControllers();
+builder.Services.AddEndpointsApiExplorer();
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
-if (!app.Environment.IsDevelopment())
-{
-    app.UseExceptionHandler("/Error", createScopeForErrors: true);
-    // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
-    app.UseHsts();
-}
-
+// Configure the HTTP request pipeline
 app.UseHttpsRedirection();
 
-app.UseStaticFiles();
-app.UseAntiforgery();
+// Map API controllers (ConfigController handles /api/config)
+app.MapControllers();
 
-app.MapRazorComponents<App>()
-    .AddInteractiveServerRenderMode();
+// Simple endpoint to get config as JavaScript
+app.MapGet("/mtcaptcha-config.js", (IConfiguration configuration) => {
+    var siteKey = configuration["MTCaptcha:SiteKey"] ?? "";
+    var js = $"window.MTCAPTCHA_SITE_KEY = '{siteKey}';";
+    return Results.Content(js, "application/javascript");
+});
+
+// Root redirect
+app.MapGet("/", () => Results.Redirect("/index.html"));
+
+// Serve static files
+app.UseStaticFiles();
 
 app.Run();

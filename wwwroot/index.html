@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MTCaptcha .NET Core Demo</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            text-align: center;
+        }
+        .form-group {
+            margin-bottom: 20px;
+        }
+        button {
+            background-color: #007bff;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            width: 100%;
+            margin-top: 10px;
+        }
+        button:hover {
+            background-color: #0056b3;
+        }
+        button:disabled {
+            background-color: #ccc;
+            cursor: not-allowed;
+        }
+        .result {
+            margin-top: 20px;
+            padding: 15px;
+            border-radius: 4px;
+            display: none;
+        }
+        .result.success {
+            background-color: #d4edda;
+            border: 1px solid #c3e6cb;
+            color: #155724;
+        }
+        .result.error {
+            background-color: #f8d7da;
+            border: 1px solid #f5c6cb;
+            color: #721c24;
+        }
+        .result pre {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            margin-top: 10px;
+        }
+        .info {
+            background-color: #e7f3ff;
+            border: 1px solid #b3d9ff;
+            padding: 15px;
+            border-radius: 4px;
+            margin-bottom: 20px;
+        }
+        .info p {
+            margin: 5px 0;
+        }
+        .mtcaptcha {
+            margin: 20px 0;
+            min-height: 100px;
+        }
+        .customization-panel {
+            background-color: #f8f9fa;
+            border: 1px solid #dee2e6;
+            border-radius: 4px;
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+        .customization-panel h3 {
+            margin-top: 0;
+            color: #495057;
+            font-size: 18px;
+        }
+        .customization-group {
+            margin-bottom: 15px;
+        }
+        .customization-group label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: 600;
+            color: #495057;
+            font-size: 14px;
+        }
+        .customization-group select,
+        .customization-group input[type="text"] {
+            width: 100%;
+            padding: 8px 12px;
+            border: 1px solid #ced4da;
+            border-radius: 4px;
+            font-size: 14px;
+            box-sizing: border-box;
+        }
+        .customization-group select {
+            cursor: pointer;
+        }
+        .customization-group input[type="checkbox"] {
+            margin-right: 8px;
+            cursor: pointer;
+        }
+        .customization-group .checkbox-label {
+            display: flex;
+            align-items: center;
+            cursor: pointer;
+        }
+        .btn-apply {
+            background-color: #28a745;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 600;
+            margin-top: 10px;
+        }
+        .btn-apply:hover {
+            background-color: #218838;
+        }
+        .customization-info {
+            font-size: 12px;
+            color: #6c757d;
+            margin-top: 5px;
+            font-style: italic;
+        }
+    </style>
+
+    <!-- GLOBAL CALLBACK: required by MTCaptcha (pattern from working Angular demo) -->
+    <script>
+        window.onMTCaptchaVerified = function (token) {
+            console.log('MTCaptcha global callback:', token);
+            window.__mtcaptcha_preload_token = token;
+            window.dispatchEvent(new CustomEvent('mtcaptcha-token', { detail: token }));
+            
+            // Also directly enable the button
+            var verifyBtn = document.getElementById('verifyBtn');
+            var tokenInput = document.getElementById('mtcaptcha-token');
+            if (verifyBtn) {
+                verifyBtn.disabled = false;
+                console.log('Verify button enabled via callback');
+            }
+            if (tokenInput && token) {
+                tokenInput.value = token;
+            }
+        };
+    </script>
+
+    <!-- MTCaptcha config will be set dynamically after fetching from API -->
+    <script>
+        var mtcaptchaConfig = {
+            "verified-callback": "onMTCaptchaVerified",
+            "verifyexpired-callback": "onMTCaptchaExpired"
+        };
+        
+        // Callback for token expiration
+        window.onMTCaptchaExpired = function() {
+            console.log('MTCaptcha token expired');
+            window.__mtcaptcha_preload_token = null;
+            window.dispatchEvent(new CustomEvent('mtcaptcha-expired'));
+            
+            // Disable the button
+            var verifyBtn = document.getElementById('verifyBtn');
+            if (verifyBtn) {
+                verifyBtn.disabled = true;
+            }
+        };
+    </script>
+</head>
+<body>
+    <div class="container">
+        <h1>MTCaptcha .NET Core Demo</h1>
+        
+        <div class="info">
+            <p><strong>This is a demo application to test the MTCaptcha.NetCore plugin.</strong></p>
+            <p>1. Customize the captcha using the options below</p>
+            <p>2. Complete the MTCaptcha challenge</p>
+            <p>3. Click "Verify Token" to test server-side verification</p>
+            <p><strong>Note:</strong> SiteKey and PrivateKey are configured in appsettings.json</p>
+            <p><strong>Important:</strong> If you see "Invalid Sitekey (1410)" error, ensure your domain (e.g., localhost) is whitelisted in the MTCaptcha dashboard.</p>
+        </div>
+
+        <div class="customization-panel">
+            <h3>🎨 Captcha Customization Options</h3>
+            
+            <div class="customization-group">
+                <label for="captchaSize">Captcha Size:</label>
+                <select id="captchaSize">
+                    <option value="normal">Normal</option>
+                    <option value="mini">Mini</option>
+                </select>
+                <div class="customization-info">Mini captcha is more compact and suitable for mobile devices</div>
+            </div>
+
+            <div class="customization-group">
+                <label for="captchaStyle">Captcha Style/Theme:</label>
+                <select id="captchaStyle">
+                    <option value="default">Default</option>
+                    <option value="dark">Dark Theme</option>
+                    <option value="light">Light Theme</option>
+                    <option value="blue">Blue Theme</option>
+                    <option value="green">Green Theme</option>
+                </select>
+                <div class="customization-info">Choose a visual theme for the captcha widget</div>
+            </div>
+
+            <div class="customization-group">
+                <label for="customText">Custom Text:</label>
+                <select id="customText">
+                    <option value="default">Default Text</option>
+                    <option value="friendly">Friendly Message</option>
+                    <option value="professional">Professional Message</option>
+                    <option value="simple">Simple Message</option>
+                    <option value="custom">Custom (Enter below)</option>
+                </select>
+            </div>
+
+            <div class="customization-group" id="customTextInputGroup" style="display: none;">
+                <label for="customTextInput">Enter Custom Text:</label>
+                <input type="text" id="customTextInput" placeholder="e.g., Please verify you're human">
+                <div class="customization-info">Enter your custom verification message</div>
+            </div>
+
+            <button type="button" class="btn-apply" id="applyCustomization">Apply Customization</button>
+        </div>
+
+        <form id="captchaForm">
+            <div class="form-group">
+                <div id="mtcaptcha-container" class="mtcaptcha" data-callback="onMTCaptchaVerified"></div>
+                <input type="hidden" id="mtcaptcha-token" name="mtcaptcha-token" />
+            </div>
+
+            <button type="submit" id="verifyBtn" disabled>Verify Token</button>
+        </form>
+
+        <div id="result" class="result"></div>
+    </div>
+
+    <script>
+        let mtcaptchaToken = null;
+        let currentSiteKey = null;
+        let captchaInstanceCounter = 0;
+
+        // Custom text options
+        const customTextOptions = {
+            default: null, // Use MTCaptcha default
+            friendly: "Hi there! Please complete this quick verification to continue.",
+            professional: "Security Verification Required: Please complete the captcha to proceed.",
+            simple: "Verify you're human",
+            custom: ""
+        };
+
+        // Style/Theme configurations - based on MTCaptcha demo themes
+        // Reference: https://service.mtcaptcha.com/mtcv1/demo/index.html
+        // Valid themes from MTCaptcha: neowhite, neodark, goldbezel, blackbezel, modernwhite, moderndark
+        const styleConfigs = {
+            default: {},
+            dark: {
+                "theme": "overcast"
+            },
+            light: {
+                "theme": "neowhite"
+            },
+            blue: {
+                "theme": "goldbezel"
+            },
+            green: {
+                "theme": "blackmoon"
+            }
+        };
+
+        // Show/hide custom text input
+        document.getElementById('customText').addEventListener('change', function() {
+            const customInputGroup = document.getElementById('customTextInputGroup');
+            if (this.value === 'custom') {
+                customInputGroup.style.display = 'block';
+            } else {
+                customInputGroup.style.display = 'none';
+            }
+        });
+
+        // Apply customization
+        document.getElementById('applyCustomization').addEventListener('click', function() {
+            applyCustomization();
+        });
+
+        function applyCustomization() {
+            // Get selected options
+            const size = document.getElementById('captchaSize').value;
+            const style = document.getElementById('captchaStyle').value;
+            const textOption = document.getElementById('customText').value;
+            const customTextInput = document.getElementById('customTextInput').value;
+
+            // Build URL with customization parameters
+            const params = new URLSearchParams();
+            params.set('size', size);
+            params.set('style', style);
+            params.set('text', textOption);
+            if (textOption === 'custom' && customTextInput.trim()) {
+                params.set('customText', customTextInput.trim());
+            }
+
+            // Reload page with parameters to apply customization
+            // MTCaptcha doesn't support dynamic re-rendering on the same page
+            window.location.href = window.location.pathname + '?' + params.toString();
+        }
+
+        // Read URL parameters and apply customization on page load
+        function getCustomizationFromUrl() {
+            const params = new URLSearchParams(window.location.search);
+            const config = {
+                size: params.get('size') || 'normal',
+                style: params.get('style') || 'default',
+                textOption: params.get('text') || 'default',
+                customText: params.get('customText') || ''
+            };
+            
+            // Set dropdown values to match URL params
+            if (params.has('size')) {
+                document.getElementById('captchaSize').value = config.size;
+            }
+            if (params.has('style')) {
+                document.getElementById('captchaStyle').value = config.style;
+            }
+            if (params.has('text')) {
+                document.getElementById('customText').value = config.textOption;
+                if (config.textOption === 'custom') {
+                    document.getElementById('customTextInputGroup').style.display = 'block';
+                    document.getElementById('customTextInput').value = config.customText;
+                }
+            }
+            
+            return config;
+        }
+
+        // Build the captcha config based on URL parameters
+        function buildCaptchaConfig() {
+            const urlConfig = getCustomizationFromUrl();
+            
+            const config = {
+                "sitekey": currentSiteKey,
+                "verified-callback": "onMTCaptchaVerified",
+                "verifyexpired-callback": "onMTCaptchaExpired"
+            };
+
+            // Add size - based on MTCaptcha demo "Captcha Widget Size"
+            if (urlConfig.size === 'mini') {
+                config.size = "mini";
+            }
+
+            // Add theme - based on MTCaptcha demo "Theme" options
+            const styleConfig = styleConfigs[urlConfig.style];
+            if (styleConfig && styleConfig.theme) {
+                config.theme = styleConfig.theme;
+            }
+
+            // Add custom placeholder text
+            let textToUse = customTextOptions[urlConfig.textOption];
+            if (urlConfig.textOption === 'custom' && urlConfig.customText) {
+                textToUse = urlConfig.customText;
+            }
+            if (textToUse) {
+                config["placeholder-text"] = textToUse;
+            }
+
+            console.log('Built captcha config from URL:', JSON.stringify(config, null, 2));
+            return config;
+        }
+
+        // Helper function to show results
+        function showResult(type, message, data = null) {
+            const resultDiv = document.getElementById('result');
+            if (!resultDiv) return;
+            resultDiv.className = 'result ' + type;
+            resultDiv.style.display = 'block';
+            
+            let html = '<strong>' + message + '</strong>';
+            if (data) {
+                html += '<pre>' + JSON.stringify(data, null, 2) + '</pre>';
+            }
+            resultDiv.innerHTML = html;
+        }
+
+        // Listen for mtcaptcha-token event (pattern from working Angular demo)
+        window.addEventListener('mtcaptcha-token', function(e) {
+            let token = e.detail;
+            if (typeof token === 'object' && token !== null) {
+                token = token.token || token.value || token.detail || token.data || JSON.stringify(token);
+            }
+            if (typeof token !== 'string') {
+                token = String(token || '');
+            }
+            if (token && token !== 'null' && token !== 'undefined') {
+                mtcaptchaToken = token;
+                const tokenInput = document.getElementById('mtcaptcha-token');
+                if (tokenInput) {
+                    tokenInput.value = token;
+                }
+                document.getElementById('verifyBtn').disabled = false;
+                console.log('MTCaptcha token from event:', mtcaptchaToken);
+            }
+        });
+
+        // Check for preloaded token (pattern from working Angular demo)
+        const preload = window.__mtcaptcha_preload_token;
+        if (preload) {
+            mtcaptchaToken = preload;
+            const tokenInput = document.getElementById('mtcaptcha-token');
+            if (tokenInput) {
+                tokenInput.value = preload;
+            }
+            document.getElementById('verifyBtn').disabled = false;
+        }
+
+        // Render MTCaptcha widget (pattern from working Angular demo)
+        function renderMTCaptcha() {
+            setTimeout(() => {
+                // Verify sitekey is set before rendering
+                const container = document.querySelector('#mtcaptcha-container') || document.querySelector('.mtcaptcha');
+                const sitekey = mtcaptchaConfig.sitekey || (container ? container.getAttribute('data-sitekey') : null);
+                
+                if (!sitekey || sitekey.trim() === '') {
+                    console.error('SiteKey is missing! Cannot render MTCaptcha.');
+                    showResult('error', 'SiteKey is missing. Please check your configuration.');
+                    return;
+                }
+                
+                console.log('Rendering MTCaptcha with sitekey:', sitekey);
+                
+                const mt = window.mtcaptcha;
+                if (mt?.renderUI) {
+                    // Pass the config object as second parameter to renderUI
+                    // Use the current config which may have been customized
+                    mt.renderUI('#mtcaptcha-container', mtcaptchaConfig);
+                    console.log('MTCaptcha rendered using renderUI with config:', mtcaptchaConfig);
+                    // Start polling for token
+                    startTokenPolling();
+                } else {
+                    // Retry if not ready yet
+                    let attempts = 0;
+                    const maxAttempts = 20; // 2 seconds
+                    const checkAndRender = setInterval(function() {
+                        attempts++;
+                        const mt = window.mtcaptcha;
+                        if (mt?.renderUI) {
+                            // Pass the config object as second parameter to renderUI
+                            // Use the current config which may have been customized
+                            mt.renderUI('#mtcaptcha-container', mtcaptchaConfig);
+                            console.log('MTCaptcha rendered using renderUI with config (delayed, attempt ' + attempts + ')');
+                            clearInterval(checkAndRender);
+                            // Start polling for token
+                            startTokenPolling();
+                        } else if (attempts >= maxAttempts) {
+                            clearInterval(checkAndRender);
+                            console.warn('MTCaptcha renderUI not available after 2 seconds');
+                            // Check if widget auto-rendered
+                            const container = document.querySelector('#mtcaptcha-container') || document.querySelector('.mtcaptcha');
+                            if (container && container.innerHTML.trim() !== '' && container.children.length > 0) {
+                                console.log('MTCaptcha auto-rendered');
+                                startTokenPolling();
+                            } else {
+                                showResult('error', 'MTCaptcha widget failed to load. Please check: 1) Site key is valid, 2) Domain is whitelisted in MTCaptcha dashboard.');
+                            }
+                        }
+                    }, 100);
+                }
+            }, 500);
+        }
+        
+        // Poll for token using MTCaptcha API
+        function startTokenPolling() {
+            const checkToken = setInterval(function() {
+                const mt = window.mtcaptcha;
+                if (mt?.getVerifiedToken) {
+                    const token = mt.getVerifiedToken();
+                    if (token && token.trim() !== '') {
+                        mtcaptchaToken = token;
+                        const tokenInput = document.getElementById('mtcaptcha-token');
+                        if (tokenInput) {
+                            tokenInput.value = token;
+                        }
+                        document.getElementById('verifyBtn').disabled = false;
+                        console.log('MTCaptcha token from API:', token);
+                        clearInterval(checkToken);
+                    }
+                }
+            }, 500);
+            
+            // Stop polling after 5 minutes
+            setTimeout(function() {
+                clearInterval(checkToken);
+            }, 300000);
+        }
+
+        // Load MTCaptcha script dynamically after getting site key
+        function loadMTCaptchaScript() {
+            // Remove existing scripts if any
+            const existingScripts = document.querySelectorAll('script[src*="mtcaptcha"]');
+            existingScripts.forEach(script => script.remove());
+
+            // Load MTCaptcha script
+            const script = document.createElement('script');
+            script.src = 'https://service.mtcaptcha.com/mtcv1/client/mtcaptcha.min.js';
+            script.async = true;
+            script.defer = true;
+            script.onload = function() {
+                console.log('MTCaptcha script loaded');
+                // Wait a bit for script to initialize, then render with default settings
+                setTimeout(() => {
+                    // Render with default config (don't call applyCustomization as it might clear things)
+                    renderMTCaptcha();
+                }, 300);
+            };
+            script.onerror = function() {
+                console.error('Failed to load MTCaptcha script');
+                showResult('error', 'Failed to load MTCaptcha script. Please check your internet connection.');
+            };
+            (document.getElementsByTagName('head')[0] || document.getElementsByTagName('body')[0]).appendChild(script);
+        }
+
+        // Fetch site key from API and initialize (pattern from working Angular demo)
+        async function initializeDemo() {
+            try {
+                const response = await fetch('/api/config');
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                const config = await response.json();
+                const siteKey = config.siteKey;
+                
+                if (!siteKey || siteKey.trim() === '') {
+                    showResult('error', 'SiteKey not found in configuration. Please check appsettings.json');
+                    return;
+                }
+                
+                // Trim any whitespace from the sitekey
+                const trimmedSiteKey = siteKey.trim();
+                currentSiteKey = trimmedSiteKey;
+                console.log('SiteKey loaded:', trimmedSiteKey);
+                console.log('SiteKey length:', trimmedSiteKey.length);
+                
+                // Build config with URL-based customization
+                mtcaptchaConfig = buildCaptchaConfig();
+                
+                // Set sitekey as data attribute on the container (required by MTCaptcha)
+                const container = document.querySelector('#mtcaptcha-container') || document.querySelector('.mtcaptcha');
+                if (container) {
+                    container.setAttribute('data-sitekey', trimmedSiteKey);
+                    // Also set other attributes from config
+                    if (mtcaptchaConfig.size) {
+                        container.setAttribute('data-size', mtcaptchaConfig.size);
+                    }
+                    if (mtcaptchaConfig.theme) {
+                        container.setAttribute('data-theme', mtcaptchaConfig.theme);
+                    }
+                    console.log('SiteKey set on container:', container.getAttribute('data-sitekey'));
+                } else {
+                    console.error('MTCaptcha container not found!');
+                }
+                
+                // Now load the MTCaptcha script with the sitekey already set
+                // Initial customization will be applied after script loads
+                loadMTCaptchaScript();
+            } catch (error) {
+                console.error('Failed to load config:', error);
+                showResult('error', 'Failed to load configuration: ' + error.message + '. Please check the API endpoint.');
+            }
+        }
+
+        // Initialize on page load
+        initializeDemo();
+
+        document.getElementById('captchaForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+
+            if (!mtcaptchaToken) {
+                showResult('error', 'Please complete the MTCaptcha challenge first.');
+                return;
+            }
+
+            const verifyBtn = document.getElementById('verifyBtn');
+            verifyBtn.disabled = true;
+            verifyBtn.textContent = 'Verifying...';
+
+            try {
+                const response = await fetch('/api/captcha/verify', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ token: mtcaptchaToken })
+                });
+
+                const data = await response.json();
+
+                if (response.ok && data.success) {
+                    showResult('success', 'Verification Successful!', data);
+                } else {
+                    showResult('error', 'Verification Failed', data);
+                }
+            } catch (error) {
+                showResult('error', 'Network Error: ' + error.message);
+            } finally {
+                verifyBtn.disabled = false;
+                verifyBtn.textContent = 'Verify Token';
+            }
+        });
+    </script>
+</body>
+</html>
